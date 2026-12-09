@@ -273,12 +273,14 @@ function setupDraw(st, myDraw, me) {
     `<div class="pick${myDraw ? ' live' : ''}${discards.has(i) ? ' sel' : ''}" data-i="${i}">${cardHTML(c)}</div>`).join('');
   $('myCards').querySelectorAll('.pick.live').forEach(el => (el.onclick = () => {
     const i = +el.dataset.i;
-    discards.has(i) ? discards.delete(i) : discards.add(i);
+    if (discards.has(i)) discards.delete(i);
+    else if (discards.size < lastState.maxDraw) discards.add(i);
+    else return toast(`You can draw at most ${lastState.maxDraw} cards`);
     setupDraw(lastState, true, lastState.players[lastState.mySeat]);
   }));
   $('drawRow').classList.toggle('hidden', !myDraw);
   $('aDraw').disabled = !discards.size;
-  $('aDraw').textContent = discards.size ? `Discard & draw ${discards.size}` : 'Select cards to draw';
+  $('aDraw').textContent = discards.size ? `Discard & draw ${discards.size}` : `Select up to ${st.maxDraw} cards`;
 }
 $('aStandPat').onclick = () => socket.emit('action', { action: 'draw', discard: [] });
 $('aDraw').onclick = () => socket.emit('action', { action: 'draw', discard: [...discards] });

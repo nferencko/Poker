@@ -91,7 +91,7 @@ function drawPlan(hand, style) {
   // nothing: occasionally bluff by standing pat, otherwise keep the top card(s)
   if (style && Math.random() < style.bluff * 0.6) return all;
   const top = all.slice().sort((a, b) => hand[b].r - hand[a].r);
-  return hand[top[1]].r >= 11 ? top.slice(0, 2) : top.slice(0, 1);
+  return top.slice(0, 2); // at most 3 cards can be drawn
 }
 
 function drawStrength(hand, phase) {

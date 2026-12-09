@@ -64,9 +64,9 @@ function bestOf(cards) {
 
 const GAMES = {
   holdem: { name: "Texas Hold'em", rounds: ['preflop', 'flop', 'turn', 'river'], hole: 2, maxPlayers: 10 },
-  // Five Card Draw: bet, draw (discard & replace 0-5 cards), bet, showdown.
+  // Five Card Draw: bet, draw (discard & replace up to maxDraw cards), bet, showdown.
   // 6 seats max so the deck (plus reshuffled discards) always covers every draw.
-  draw: { name: 'Five Card Draw', rounds: ['predraw', 'postdraw'], hole: 5, maxPlayers: 6 },
+  draw: { name: 'Five Card Draw', rounds: ['predraw', 'postdraw'], hole: 5, maxPlayers: 6, maxDraw: 3 },
 };
 const BETTING = ['preflop', 'flop', 'turn', 'river', 'predraw', 'postdraw'];
 const IN_HAND = BETTING.concat('draw');
@@ -353,7 +353,9 @@ class Table {
     if (action !== 'draw') return { ok: false, error: 'Choose the cards to discard, then draw' };
     if (!Array.isArray(discard)) discard = [];
     const idx = [...new Set(discard.map(Number))];
-    if (idx.length > 5 || idx.some(i => !Number.isInteger(i) || i < 0 || i >= p.hand.length)) return { ok: false, error: 'Invalid discard' };
+    const max = this.rules.maxDraw;
+    if (idx.length > max) return { ok: false, error: `You can draw at most ${max} cards` };
+    if (idx.some(i => !Number.isInteger(i) || i < 0 || i >= p.hand.length)) return { ok: false, error: 'Invalid discard' };
     const thrown = idx.map(i => p.hand[i]);
     idx.forEach(i => { p.hand[i] = this._drawCard(); }); // new cards take the discarded cards' places
     this.muck.push(...thrown); // own discards can't come straight back
@@ -458,6 +460,7 @@ class Table {
     const maxTo = mp ? mp.bet + mp.chips : 0;
     return {
       game: this.game, gameName: this.rules.name, betting: BETTING.includes(this.phase),
+      maxDraw: this.rules.maxDraw || 0,
       myHand: mp && !mp.folded && this.game === 'draw' && mp.hand.length === 5 ? HAND_NAMES[score5(mp.hand)[0]] : null,
       handNo: this.handNo, phase: this.phase, community: this.community, pot: this.pot,
       currentBet: this.currentBet, bb: this.bb, sb: this.sb, dealer: this.dealer, toAct: this.toAct,

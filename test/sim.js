@@ -37,6 +37,7 @@ for (let g = 0; g < N; g++) {
         if (p.hand.length !== 5) { console.error('BAD HAND SIZE', p.hand.length); process.exit(1); }
         for (const c of p.hand) { const k = c.r + c.s; if (seen.has(k)) { console.error('DUPLICATE CARD', k); process.exit(1); } seen.add(k); }
       }
+      if (t.phase === 'postdraw') for (const p of t.players) if (/^Drew [4-9]/.test(p.lastAction)) { console.error('DREW MORE THAN 3'); process.exit(1); }
       if (t.phase === 'postdraw' && !t._counted) { t._counted = t.handNo; drawHands++; }
       if (t._counted && t._counted !== t.handNo) t._counted = 0;
     }
