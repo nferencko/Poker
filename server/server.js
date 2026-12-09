@@ -3,7 +3,7 @@ const path = require('path');
 const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
-const { Table } = require('./engine');
+const { Table, GAMES } = require('./engine');
 const { STYLES, botDecide, claudeEnabled } = require('./bot');
 
 const app = express();
@@ -13,7 +13,9 @@ app.use(express.static(path.join(__dirname, '..', 'public')));
 app.get('/api/config', (req, res) => res.json({ claude: claudeEnabled() }));
 
 const rooms = new Map();
-const MAX_PLAYERS = 10; // humans + AI, hard cap per table
+// humans + AI, hard cap per table (10 for Hold'em, 6 for Five Card Draw)
+const cleanGame = g => (GAMES[g] ? g : 'holdem');
+const maxFor = room => GAMES[room.game].maxPlayers;
 const MIN_BAL = 10, MAX_BAL = 1000000;
 
 const cleanName = n => String(n || 'Player').replace(/[<>]/g, '').trim().slice(0, 16) || 'Player';
@@ -31,7 +33,8 @@ function makeCode() {
 
 function lobbyView(room, token) {
   return {
-    code: room.code, isHost: token === room.host, balance: room.balance, humanSlots: room.humanSlots, aiCount: room.aiCount || 0, maxPlayers: MAX_PLAYERS,
+    code: room.code, isHost: token === room.host, balance: room.balance, humanSlots: room.humanSlots, aiCount: room.aiCount || 0, maxPlayers: maxFor(room),
+    game: room.game, gameName: GAMES[room.game].name,
     players: room.members.map(m => ({ name: m.name, host: m.token === room.host, connected: m.connected })),
   };
 }
@@ -63,16 +66,16 @@ function makeBots(n, chips, avoid = []) {
   }
   return bots;
 }
-// humanSlots = number of human seats; the AI count can never push the table past MAX_PLAYERS
-const cleanSlots = (n, min) => Math.max(min, Math.min(MAX_PLAYERS, Math.floor(+n) || min));
-const cleanAi = (n, humanSlots) => Math.max(0, Math.min(MAX_PLAYERS - 1, MAX_PLAYERS - humanSlots, Math.floor(+n) || 0));
+// humanSlots = number of human seats; the AI count can never push the table past the game's seat limit
+const cleanSlots = (n, min, max) => Math.max(min, Math.min(max, Math.floor(+n) || min));
+const cleanAi = (n, humanSlots, max) => Math.max(0, Math.min(max - 1, max - humanSlots, Math.floor(+n) || 0));
 
 function startTable(room, bots) {
   const specs = room.members.map(m => ({ token: m.token, name: m.name, chips: m.chips || room.balance }));
   (bots || []).forEach(b => specs.push(b));
   const avg = specs.reduce((s, p) => s + p.chips, 0) / specs.length;
   room.table = new Table({
-    players: specs, bb: bbFor(avg), onChange: () => broadcast(room), botFn: botDecide,
+    players: specs, bb: bbFor(avg), game: room.game, onChange: () => broadcast(room), botFn: botDecide,
     turnMs: room.mode === 'multi' ? 45000 : 0, autoDisconnect: room.mode === 'multi',
   });
   room.table.startHand();
@@ -99,10 +102,11 @@ io.on('connection', socket => {
 
   socket.on('createSingle', (d, cb) => {
     if (!tokOk(d.token)) return cb && cb({ error: 'Bad token' });
-    const n = Math.max(1, Math.min(MAX_PLAYERS - 1, Math.floor(+d.nBots) || 1));
+    const game = cleanGame(d.game);
+    const n = Math.max(1, Math.min(GAMES[game].maxPlayers - 1, Math.floor(+d.nBots) || 1));
     const mine = cleanBal(d.balance);
     const bots = makeBots(n, mine);
-    const room = { code: makeCode(), host: d.token, mode: 'single', balance: mine, members: [{ token: d.token, name: cleanName(d.name), chips: mine, connected: true }] };
+    const room = { code: makeCode(), host: d.token, mode: 'single', game, balance: mine, members: [{ token: d.token, name: cleanName(d.name), chips: mine, connected: true }] };
     rooms.set(room.code, room);
     attach(socket, room, room.members[0]);
     startTable(room, bots);
@@ -111,7 +115,9 @@ io.on('connection', socket => {
 
   socket.on('createMulti', (d, cb) => {
     if (!tokOk(d.token)) return cb && cb({ error: 'Bad token' });
-    const room = { code: makeCode(), host: d.token, mode: 'multi', balance: cleanBal(d.balance), humanSlots: cleanSlots(d.humanSlots, 1), aiCount: cleanAi(d.aiCount, cleanSlots(d.humanSlots, 1)), members: [{ token: d.token, name: cleanName(d.name), connected: true }] };
+    const game = cleanGame(d.game), max = GAMES[game].maxPlayers;
+    const humanSlots = cleanSlots(d.humanSlots, 1, max);
+    const room = { code: makeCode(), host: d.token, mode: 'multi', game, balance: cleanBal(d.balance), humanSlots, aiCount: cleanAi(d.aiCount, humanSlots, max), members: [{ token: d.token, name: cleanName(d.name), connected: true }] };
     rooms.set(room.code, room);
     attach(socket, room, room.members[0]);
     cb && cb({ ok: true, code: room.code });
@@ -149,19 +155,32 @@ io.on('connection', socket => {
     broadcast(room);
   });
 
-  // host sets how many human seats and how many AI players (total never exceeds MAX_PLAYERS)
+  // host switches the game type before starting (seat counts are trimmed to the new game's limit)
+  socket.on('setGame', (d, cb) => {
+    const { room, member } = findRoom(socket);
+    if (!room || room.table || room.mode !== 'multi' || !member || member.token !== room.host) return;
+    const game = cleanGame(d && d.game), max = GAMES[game].maxPlayers;
+    if (room.members.length > max) return cb && cb({ error: `${GAMES[game].name} seats at most ${max} players.` });
+    room.game = game;
+    room.humanSlots = cleanSlots(room.humanSlots, room.members.length, max);
+    room.aiCount = cleanAi(room.aiCount, room.humanSlots, max);
+    broadcast(room);
+    cb && cb({ ok: true });
+  });
+
+  // host sets how many human seats and how many AI players (total never exceeds the game's seat limit)
   socket.on('setSeats', d => {
     const { room, member } = findRoom(socket);
     if (!room || room.table || room.mode !== 'multi' || !member || member.token !== room.host) return;
-    room.humanSlots = cleanSlots(d && d.humanSlots, room.members.length);
-    room.aiCount = cleanAi(d && d.aiCount, room.humanSlots);
+    room.humanSlots = cleanSlots(d && d.humanSlots, room.members.length, maxFor(room));
+    room.aiCount = cleanAi(d && d.aiCount, room.humanSlots, maxFor(room));
     broadcast(room);
   });
 
   socket.on('start', (d, cb) => {
     const { room, member } = findRoom(socket);
     if (!room || room.table || !member || member.token !== room.host) return;
-    const ai = cleanAi(room.aiCount, room.humanSlots);
+    const ai = cleanAi(room.aiCount, room.humanSlots, maxFor(room));
     if (room.members.length + ai < 2) return cb && cb({ error: 'Need at least 2 players (add AI players or wait for others).' });
     startTable(room, makeBots(ai, room.balance, room.members.map(m => m.name)));
     cb && cb({ ok: true });
@@ -171,7 +190,7 @@ io.on('connection', socket => {
     const { room, member } = findRoom(socket);
     if (!room || !room.table || !member) return;
     const p = room.table.players.find(x => x.token === member.token);
-    const r = room.table.act(p.seat, d && d.action, d && d.amount);
+    const r = room.table.act(p.seat, d && d.action, d && (d.action === 'draw' ? d.discard : d.amount));
     if (!r.ok) socket.emit('toast', r.error);
     cb && cb(r);
   });

@@ -1,5 +1,5 @@
 'use strict';
-const { bestOf } = require('./engine');
+const { bestOf, score5 } = require('./engine');
 
 const STYLES = [
   { name: 'Ace', loose: 0.0, aggr: 0.6, bluff: 0.06 },
@@ -51,11 +51,74 @@ function strength(hole, community) {
   return clamp(s);
 }
 
+// ---- Five Card Draw ----
+// 4 cards of one suit, or 4 ranks that make an open-ended / gutshot straight draw
+function flushDraw(hand) {
+  for (const suit of ['s', 'h', 'd', 'c']) {
+    const idx = hand.map((c, i) => (c.s === suit ? i : -1)).filter(i => i >= 0);
+    if (idx.length === 4) return idx;
+  }
+  return null;
+}
+function straightDraw(hand) {
+  for (let i = 0; i < 5; i++) {
+    const keep = hand.filter((_, j) => j !== i);
+    const rs = [...new Set(keep.map(c => c.r))];
+    if (rs.length < 4) continue;
+    const lo = rs.map(r => (r === 14 ? 1 : r));
+    if (Math.max(...rs) - Math.min(...rs) <= 4 || Math.max(...lo) - Math.min(...lo) <= 4) return hand.map((_, j) => j).filter(j => j !== i);
+  }
+  return null;
+}
+
+// Which card indices to keep for the draw.
+function drawPlan(hand, style) {
+  const sc = score5(hand);
+  const cat = sc[0];
+  const all = [0, 1, 2, 3, 4];
+  if (cat >= 4) return all; // straight or better: stand pat
+  const byRank = r => all.filter(i => hand[i].r === r);
+  if (cat === 3) return byRank(sc[1]); // trips: draw 2
+  if (cat === 2) return byRank(sc[1]).concat(byRank(sc[2])); // two pair: draw 1
+  const fd = flushDraw(hand);
+  if (cat === 1) {
+    if (fd && sc[1] < 8) return fd; // small pair: chase the flush instead
+    return byRank(sc[1]); // pair: draw 3
+  }
+  if (fd) return fd;
+  const sd = straightDraw(hand);
+  if (sd) return sd;
+  // nothing: occasionally bluff by standing pat, otherwise keep the top card(s)
+  if (style && Math.random() < style.bluff * 0.6) return all;
+  const top = all.slice().sort((a, b) => hand[b].r - hand[a].r);
+  return hand[top[1]].r >= 11 ? top.slice(0, 2) : top.slice(0, 1);
+}
+
+function drawStrength(hand, phase) {
+  const sc = score5(hand);
+  const cat = sc[0];
+  let s = [0.08, 0.32, 0.6, 0.72, 0.84, 0.88, 0.95, 0.99, 1][cat];
+  if (cat === 0) s += ((sc[1] - 2) / 12) * 0.1;
+  if (cat === 1) s += ((sc[1] - 2) / 12) * 0.22;
+  if (cat === 2) s += ((sc[1] - 2) / 12) * 0.08;
+  if (phase === 'predraw' && cat < 4) { // value of the draw still to come
+    if (cat === 1) s += 0.04;
+    if (flushDraw(hand)) s = Math.max(s, 0.42);
+    else if (cat === 0 && straightDraw(hand)) s = Math.max(s, 0.36);
+  }
+  return clamp(s);
+}
+
 // Free built-in AI: no API key required.
 function heuristic(v, style) {
   style = style || STYLES[0];
+  if (v.phase === 'draw') {
+    const keep = drawPlan(v.hole, style);
+    return { action: 'draw', discard: [0, 1, 2, 3, 4].filter(i => !keep.includes(i)) };
+  }
   const rnd = Math.random;
-  let s = strength(v.hole, v.community) + style.loose + (rnd() - 0.5) * 0.16;
+  const base = v.game === 'draw' ? drawStrength(v.hole, v.phase) : strength(v.hole, v.community);
+  let s = base + style.loose + (rnd() - 0.5) * 0.16;
   s -= Math.max(0, v.opponents - 1) * 0.015;
   const potOdds = v.toCall / (v.pot + v.toCall || 1);
   const raiseTo = frac => {
@@ -83,10 +146,11 @@ async function claudeDecide(v, player) {
   const model = process.env.CLAUDE_MODEL || 'claude-haiku-5-5';
   const card = c => ({ 11: 'J', 12: 'Q', 13: 'K', 14: 'A' }[c.r] || c.r) + c.s;
   const style = player.style || STYLES[0];
+  const draw = v.game === 'draw';
   const prompt = [
-    `You are "${player.name}", a Texas Hold'em player (no-limit, Vegas cash rules). Personality: aggression ${style.aggr}/1, bluff frequency ${style.bluff}.`,
-    `Your hole cards: ${v.hole.map(card).join(' ')}`,
-    `Board (${v.phase}): ${v.community.length ? v.community.map(card).join(' ') : '(none)'}`,
+    `You are "${player.name}", a ${draw ? 'Five Card Draw' : "Texas Hold'em"} player (no-limit, Vegas cash rules). Personality: aggression ${style.aggr}/1, bluff frequency ${style.bluff}.`,
+    `Your ${draw ? 'hand' : 'hole cards'}: ${v.hole.map(card).join(' ')}`,
+    draw ? `Betting round: ${v.phase === 'predraw' ? 'before the draw' : 'after the draw'}` : `Board (${v.phase}): ${v.community.length ? v.community.map(card).join(' ') : '(none)'}`,
     `Pot: ${v.pot}. To call: ${v.toCall}. Your stack: ${v.chips}. Big blind: ${v.bb}. Opponents still in hand: ${v.opponents}. You are ${v.isButton ? '' : 'not '}on the button.`,
     `Can raise: ${v.canRaise}${v.canRaise ? ` (raise-to total must be between ${v.minRaiseTo} and ${v.maxTo}; ${v.maxTo} is all-in)` : ''}.`,
     `Players: ${v.table.map(t => `${t.name} stack ${t.chips} bet ${t.bet}${t.folded ? ' folded' : ''}${t.allIn ? ' all-in' : ''}${t.you ? ' (you)' : ''}`).join('; ')}`,
@@ -112,7 +176,7 @@ async function claudeDecide(v, player) {
 const claudeEnabled = () => !!process.env.ANTHROPIC_API_KEY;
 
 async function botDecide(v, player) {
-  if (claudeEnabled()) {
+  if (claudeEnabled() && v.phase !== 'draw') { // discards always use the built-in logic
     try { return await claudeDecide(v, player); } catch (e) { /* fall back to free AI */ }
   }
   return heuristic(v, player.style);

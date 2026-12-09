@@ -98,3 +98,25 @@ button.primary { background: var(--gold); color:#222; font-weight:700; }
 .rank .rname span { color:#9fb0bf; font-size:.82rem }
 .rank .cards { min-height:0; justify-content:flex-start }
 .rules .primary { margin-top: 14px }
+
+/* game picker (menu + lobby) */
+.label { display:flex; flex-direction:column; gap:6px; font-size:.9rem; color:#c5d0da }
+.seg { display:flex; gap:0; border-radius:8px; overflow:hidden; border:1px solid #33414f }
+.seg button { flex:1; border-radius:0; background:#0f151c; color:#9fb0bf; padding:9px 10px; font-size:.95rem }
+.seg button.on { background:var(--gold); color:#222; font-weight:700 }
+
+/* Five Card Draw */
+#betBox { display:flex; flex-direction:column; gap:8px }
+.center .phase { color:#cfe; font-size:.9rem; letter-spacing:.08em; text-transform:uppercase; opacity:.8 }
+.table.drawgame .seat .card { width:22px; height:32px; font-size:.68rem } .table.drawgame .seat .card small { font-size:.7rem }
+.table.drawgame .seat .cards { gap:2px }
+.drawbox { display:flex; flex-direction:column; gap:8px; align-items:center }
+.drawbox #myHandName { color:var(--gold); font-size:.9rem }
+.drawbox .row { width:100% }
+.cards.big { gap:8px; min-height:80px; align-items:flex-end }
+.cards.big .card { width:50px; height:72px; font-size:1.25rem } .cards.big .card small { font-size:1.35rem }
+.pick { position:relative; transition:transform .15s }
+.pick.live { cursor:pointer } .pick.live:hover { transform:translateY(-4px) }
+.pick.sel { transform:translateY(-12px) } .pick.sel .card { opacity:.45; outline:2px solid var(--red) }
+.pick.sel::after { content:'✕'; position:absolute; top:-2px; right:-4px; background:var(--red); color:#fff; border-radius:50%; width:18px; height:18px; font-size:.7rem; line-height:18px; text-align:center }
+@media (max-width:600px){ .cards.big .card { width:42px; height:60px; font-size:1.05rem } }

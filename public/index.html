@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Texas Hold'em</title>
+<title>Poker</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -23,10 +23,16 @@
 
 <!-- MENU -->
 <section id="menu" class="screen">
-  <h1>♠ Texas Hold'em ♥</h1>
+  <h1>♠ Poker ♥</h1>
   <p class="sub">No-limit, Vegas cash-game rules</p>
   <div class="card-panel">
     <label>Your name <input id="name" maxlength="16" placeholder="Player"></label>
+    <div class="label">Game
+      <div class="seg" id="gamePick">
+        <button data-game="holdem" class="on">Texas Hold'em</button>
+        <button data-game="draw">Five Card Draw</button>
+      </div>
+    </div>
     <button class="primary" id="btnSingle">Single Player</button>
     <button class="primary" id="btnHost">Host Multiplayer Game</button>
     <div class="row">
@@ -40,12 +46,13 @@
 
 <!-- RULES -->
 <section id="rules" class="screen hidden">
-  <h2>How to Play Texas Hold'em</h2>
+  <h2>How to Play</h2>
   <div class="card-panel rules">
     <h3>Goal</h3>
-    <p>Win chips by having the best five-card hand at the end, or by getting everyone else to fold. You make your hand from your <b>2 private cards</b> and the <b>5 shared cards</b> in the middle, using any combination of the seven.</p>
+    <p>Win chips by having the best five-card hand at the end, or by getting everyone else to fold. Both games use the same betting, the same blinds and the same hand rankings. They differ in how you get your five cards.</p>
 
-    <h3>How a hand plays out</h3>
+    <h3>Texas Hold'em</h3>
+    <p>You make your hand from your <b>2 private cards</b> and the <b>5 shared cards</b> in the middle, using any combination of the seven.</p>
     <ol>
       <li><b>Blinds.</b> A dealer button (<span class="dealer">D</span>) moves one seat each hand. The next two players post forced bets: the <b>small blind</b> and the <b>big blind</b>. Heads-up (two players), the button posts the small blind.</li>
       <li><b>Hole cards.</b> Everyone gets two cards face down.</li>
@@ -55,6 +62,18 @@
       <li><b>The river.</b> The fifth and last shared card, then the final betting round.</li>
       <li><b>Showdown.</b> Players still in reveal their cards and the best hand takes the pot. Ties split it. A card is burned (discarded) before the flop, turn and river.</li>
     </ol>
+
+    <h3>Five Card Draw</h3>
+    <p>There are no shared cards. Each player gets <b>5 private cards</b> and can swap some of them once.</p>
+    <ol>
+      <li><b>Blinds.</b> Same as Hold'em: the two players left of the button post the small and big blind.</li>
+      <li><b>The deal.</b> Everyone gets five cards face down.</li>
+      <li><b>First betting round.</b> Starting left of the big blind, each player folds, calls or raises.</li>
+      <li><b>The draw.</b> Going around from the left of the button, each player still in picks any number of cards (0 to 5) to throw away and is dealt that many new ones. Keeping all five is called <b>standing pat</b>. Click your cards to mark the ones to discard. Everyone sees how many cards you drew, which says a lot about your hand.</li>
+      <li><b>Second betting round.</b> Starting left of the button.</li>
+      <li><b>Showdown.</b> The best five-card hand wins the pot. Ties split it.</li>
+    </ol>
+    <p class="hint">Typical draws: keep a pair and draw 3, keep two pair and draw 1, keep four cards to a flush or straight and draw 1. Five Card Draw seats up to 6 players.</p>
 
     <h3>Your options</h3>
     <ul>
@@ -73,7 +92,7 @@
     <h3>In this game</h3>
     <ul>
       <li>Everyone starts with the same chip balance. Blinds are fixed at about 2% of the average starting stack.</li>
-      <li>Up to <b>10 players</b> at a table, any mix of humans and AI.</li>
+      <li>Up to <b>10 players</b> at a Hold'em table, or <b>6</b> at a Five Card Draw table, any mix of humans and AI.</li>
       <li>In multiplayer you have <b>45 seconds</b> per turn before you are auto-folded (or auto-checked if checking is free).</li>
       <li>Run out of chips and you are out of the game: you can keep watching as a spectator or leave. The last player with chips wins.</li>
       <li>In multiplayer, the 🎙 voice panel (bottom-left) lets you talk with other players and mute your mic.</li>
@@ -84,9 +103,9 @@
 
 <!-- SINGLE SETUP -->
 <section id="single" class="screen hidden">
-  <h2>Single Player</h2>
+  <h2>Single Player · <span class="gameName"></span></h2>
   <div class="card-panel">
-    <label>Opponents (1–9)
+    <label>Opponents (1–<span id="nBotsMax">9</span>)
       <input type="range" id="nBots" min="1" max="9" value="3"> <b id="nBotsLbl">3</b>
     </label>
     <label>Starting balance (everyone starts with this) <input type="number" id="myBal" min="10" value="1000"></label>
@@ -97,11 +116,11 @@
 
 <!-- HOST SETUP -->
 <section id="hostSetup" class="screen hidden">
-  <h2>Host a Game</h2>
+  <h2>Host a Game · <span class="gameName"></span></h2>
   <div class="card-panel">
     <label>Starting balance for every player <input type="number" id="hostBal" min="10" value="1000"></label>
-    <label>Human players (1–10) <input type="range" id="hostHumans" min="1" max="10" value="2"> <b id="hostHumansLbl">2</b></label>
-    <label>AI players (0–9) <input type="range" id="hostAi" min="0" max="9" value="0"> <b id="hostAiLbl">0</b></label>
+    <label>Human players (1–<span class="maxSeats">10</span>) <input type="range" id="hostHumans" min="1" max="10" value="2"> <b id="hostHumansLbl">2</b></label>
+    <label>AI players (0–<span class="maxAi">9</span>) <input type="range" id="hostAi" min="0" max="9" value="0"> <b id="hostAiLbl">0</b></label>
     <p class="hint" id="hostTotal"></p>
     <div class="row"><button id="hostBack">Back</button><button class="primary" id="hostGo">Create game</button></div>
   </div>
@@ -115,6 +134,13 @@
     <div class="code" id="lobbyCode">-----</div>
     <button id="copyCode">Copy code</button>
     <p class="hint">Share this code with your friends.</p>
+    <div class="label" id="lobbyGameRow">Game
+      <div class="seg" id="lobbyGamePick">
+        <button data-game="holdem">Texas Hold'em</button>
+        <button data-game="draw">Five Card Draw</button>
+      </div>
+    </div>
+    <p id="lobbyGameView"></p>
     <ul id="lobbyPlayers"></ul>
     <label id="lobbyBalRow">Starting balance <input type="number" id="lobbyBal" min="10"></label>
     <p id="lobbyBalView"></p>
@@ -145,6 +171,15 @@
   <div id="spectate" class="spectate hidden"></div>
   <div id="actions" class="actions hidden">
     <div id="timer"></div>
+    <div id="drawBox" class="drawbox hidden">
+      <div id="myHandName" class="hint"></div>
+      <div id="myCards" class="cards big"></div>
+      <div class="row" id="drawRow">
+        <button id="aStandPat" class="call">Stand pat</button>
+        <button id="aDraw" class="raise-btn">Draw</button>
+      </div>
+    </div>
+    <div id="betBox">
     <div class="row">
       <button id="aFold" class="fold">Fold</button>
       <button id="aCall" class="call">Check</button>
@@ -156,6 +191,7 @@
     </div>
     <div class="row presets" id="presets">
       <button data-p="min">Min</button><button data-p="0.5">½ pot</button><button data-p="1">Pot</button><button data-p="max">All-in</button>
+    </div>
     </div>
   </div>
   <div id="log" class="log"></div>

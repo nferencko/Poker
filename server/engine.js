@@ -1,5 +1,5 @@
 'use strict';
-// Texas Hold'em (no-limit, Vegas cash-game rules) engine.
+// Poker engine (no-limit, Vegas cash-game rules): Texas Hold'em and Five Card Draw.
 const crypto = require('crypto');
 
 const SUITS = ['s', 'h', 'd', 'c'];
@@ -62,17 +62,26 @@ function bestOf(cards) {
   return best;
 }
 
-const BETTING = ['preflop', 'flop', 'turn', 'river'];
+const GAMES = {
+  holdem: { name: "Texas Hold'em", rounds: ['preflop', 'flop', 'turn', 'river'], hole: 2, maxPlayers: 10 },
+  // Five Card Draw: bet, draw (discard & replace 0-5 cards), bet, showdown.
+  // 6 seats max so the deck (plus reshuffled discards) always covers every draw.
+  draw: { name: 'Five Card Draw', rounds: ['predraw', 'postdraw'], hole: 5, maxPlayers: 6 },
+};
+const BETTING = ['preflop', 'flop', 'turn', 'river', 'predraw', 'postdraw'];
+const IN_HAND = BETTING.concat('draw');
 
 class Table {
   /**
    * opts: { players:[{token,name,chips,bot,style}], bb, onChange, botFn,
-   *         turnMs (0 = no timer), autoDisconnect, fast }
+   *         turnMs (0 = no timer), autoDisconnect, fast, game: 'holdem'|'draw' }
    */
   constructor(opts) {
+    this.game = GAMES[opts.game] ? opts.game : 'holdem';
+    this.rules = GAMES[this.game];
     this.players = opts.players.map((p, i) => ({
       seat: i, token: p.token || null, name: p.name, chips: p.chips, bot: !!p.bot, style: p.style || null,
-      hand: [], bet: 0, total: 0, folded: false, allIn: false, acted: false,
+      hand: [], bet: 0, total: 0, folded: false, allIn: false, acted: false, drew: false,
       out: false, left: false, connected: true, lastAction: '',
     }));
     this.bb = opts.bb;
@@ -101,11 +110,13 @@ class Table {
   get pot() { return this.players.reduce((s, p) => s + p.total, 0); }
 
   _later(fn, ms) {
-    const t = setTimeout(() => { this.timers.delete(t); fn(); }, this.fast ? 0 : ms);
+    // fast (simulation) mode uses setImmediate: setTimeout(0) is clamped to ~1-4ms per step
+    const t = this.fast ? setImmediate(() => { this.timers.delete(t); fn(); }) : setTimeout(() => { this.timers.delete(t); fn(); }, ms);
     this.timers.add(t);
     return t;
   }
-  destroy() { this.timers.forEach(clearTimeout); this.timers.clear(); this.destroyed = true; }
+  _clearTimers() { this.timers.forEach(t => (this.fast ? clearImmediate(t) : clearTimeout(t))); this.timers.clear(); }
+  destroy() { this._clearTimers(); this.destroyed = true; }
   _say(m) { this.log.push(m); if (this.log.length > 60) this.log.shift(); }
   _change() { if (!this.destroyed) this.onChange(); }
   _next(from, pred) {
@@ -126,7 +137,7 @@ class Table {
 
   startHand() {
     if (this.destroyed) return;
-    this.timers.forEach(clearTimeout); this.timers.clear();
+    this._clearTimers();
     this.result = null;
     const live = this.players.filter(p => p.chips > 0 && !p.left);
     if (live.length < 2) {
@@ -137,10 +148,11 @@ class Table {
     }
     this.players.forEach(p => {
       if (p.chips <= 0 || p.left) p.out = true;
-      p.hand = []; p.bet = 0; p.total = 0; p.folded = p.out; p.allIn = false; p.acted = false; p.lastAction = '';
+      p.hand = []; p.bet = 0; p.total = 0; p.folded = p.out; p.allIn = false; p.acted = false; p.drew = false; p.lastAction = '';
     });
     this.handNo++;
     this.deck = newDeck();
+    this.muck = [];
     this.community = [];
     this.dealer = this._next(this.dealer, p => !p.out);
     const heads = live.length === 2;
@@ -149,15 +161,15 @@ class Table {
     const sp = this.players[sbSeat], bp = this.players[bbSeat];
     this._pay(sp, this.sb); sp.lastAction = `SB ${sp.bet}`;
     this._pay(bp, this.bb); bp.lastAction = `BB ${bp.bet}`;
-    // deal two hole cards each, starting left of the button
-    for (let r = 0; r < 2; r++) {
+    // deal the hole cards one at a time, starting left of the button
+    for (let r = 0; r < this.rules.hole; r++) {
       let s = this.dealer;
-      for (let i = 0; i < this.players.length; i++) {
+      for (let i = 0; i < live.length; i++) { // one card per live player (busted seats are skipped)
         s = this._next(s, p => !p.out);
         this.players[s].hand.push(this.deck.pop());
       }
     }
-    this.phase = 'preflop';
+    this.phase = this.rules.rounds[0];
     this.currentBet = this.bb;
     this.minRaise = this.bb;
     this._say(`— Hand #${this.handNo} — ${this.players[this.dealer].name} has the button`);
@@ -180,7 +192,7 @@ class Table {
       if (this._needs(this.players[s])) { this.toAct = s; return this._turnStart(); }
     }
     this.toAct = -1; this.deadline = null; this.turnId++;
-    if (this.phase === 'river') return this._showdown();
+    if (this.phase === this.rules.rounds[this.rules.rounds.length - 1]) return this._showdown();
     this._change();
     this._later(() => this._endRound(), 700);
   }
@@ -189,11 +201,36 @@ class Table {
     if (this.destroyed) return;
     this.players.forEach(p => { p.bet = 0; p.acted = false; if (!p.folded && !p.out) p.lastAction = p.allIn ? 'All-in' : ''; });
     this.currentBet = 0; this.minRaise = this.bb;
+    if (this.game === 'draw') {
+      this.phase = 'draw';
+      this.muck.push(this.deck.pop()); // burn
+      return this._advanceDraw(this.dealer);
+    }
     this.deck.pop(); // burn
     if (this.phase === 'preflop') { this.phase = 'flop'; for (let i = 0; i < 3; i++) this.community.push(this.deck.pop()); }
     else if (this.phase === 'flop') { this.phase = 'turn'; this.community.push(this.deck.pop()); }
     else if (this.phase === 'turn') { this.phase = 'river'; this.community.push(this.deck.pop()); }
     this._advance(this.dealer);
+  }
+
+  // Draw round: every player still in (all-in players too) discards and draws, in seat order from the button.
+  _advanceDraw(from) {
+    const alive = this.players.filter(p => !p.out && !p.folded);
+    if (alive.length === 1) return this._finishUncontested(alive[0]);
+    const s = this._next(from, p => !p.out && !p.folded && !p.drew);
+    if (s !== -1) { this.toAct = s; return this._turnStart(); }
+    this.toAct = -1; this.deadline = null; this.turnId++;
+    this.phase = this.rules.rounds[1];
+    this.players.forEach(p => { p.acted = false; });
+    this._advance(this.dealer);
+  }
+
+  _drawCard() {
+    if (!this.deck.length) { // reshuffle the discards into a new stub
+      this.deck = this.muck; this.muck = [];
+      for (let i = this.deck.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [this.deck[i], this.deck[j]] = [this.deck[j], this.deck[i]]; }
+    }
+    return this.deck.pop();
   }
 
   _turnStart() {
@@ -214,6 +251,7 @@ class Table {
   _auto(seat, id) {
     if (this.turnId !== id || this.toAct !== seat) return;
     const p = this.players[seat];
+    if (this.phase === 'draw') return this.act(seat, 'draw', [], true); // stand pat
     this.act(seat, this.currentBet - p.bet > 0 ? 'fold' : 'check', 0, true);
   }
 
@@ -227,7 +265,7 @@ class Table {
       canRaise: !p.acted && maxTo > this.currentBet, bb: this.bb,
       opponents: this.players.filter(o => o !== p && !o.out && !o.folded).length,
       table: this.players.filter(o => !o.out).map(o => ({ name: o.name, chips: o.chips, bet: o.bet, folded: o.folded, allIn: o.allIn, you: o === p })),
-      isButton: this.dealer === seat,
+      isButton: this.dealer === seat, game: this.game,
       recent: this.log.slice(-8),
     };
   }
@@ -240,6 +278,11 @@ class Table {
     try { d = await this.botFn(view, p); } catch (e) { d = null; }
     if (this.turnId !== id || this.toAct !== seat || this.destroyed) return;
     let r = { ok: false };
+    if (this.phase === 'draw') {
+      r = this.act(seat, 'draw', d && d.action === 'draw' ? d.discard : [], true);
+      if (!r.ok) this.act(seat, 'draw', [], true);
+      return;
+    }
     if (d && d.action) {
       let { action, amount } = d;
       if (action === 'raise') {
@@ -253,8 +296,10 @@ class Table {
 
   act(seat, action, amount, internal) {
     const p = this.players[seat];
-    if (!p || this.toAct !== seat || !BETTING.includes(this.phase)) return { ok: false, error: 'Not your turn' };
+    if (!p || this.toAct !== seat || !IN_HAND.includes(this.phase)) return { ok: false, error: 'Not your turn' };
     if (!internal && p.bot) return { ok: false, error: 'Not your turn' };
+    if (this.phase === 'draw') return this._drawAct(p, action, amount);
+    if (action === 'draw') return { ok: false, error: 'You can only draw in the draw round' };
     const toCall = Math.max(0, this.currentBet - p.bet);
     let msg;
     switch (action) {
@@ -294,6 +339,28 @@ class Table {
     p.acted = true;
     this._say(msg);
     this._advance(seat);
+    return { ok: true };
+  }
+
+  // amount = array of hand indices (0-4) to discard
+  _drawAct(p, action, discard) {
+    if (action === 'fold') {
+      p.folded = true; p.drew = true; p.lastAction = 'Fold';
+      this._say(`${p.name} folds`);
+      this._advanceDraw(p.seat);
+      return { ok: true };
+    }
+    if (action !== 'draw') return { ok: false, error: 'Choose the cards to discard, then draw' };
+    if (!Array.isArray(discard)) discard = [];
+    const idx = [...new Set(discard.map(Number))];
+    if (idx.length > 5 || idx.some(i => !Number.isInteger(i) || i < 0 || i >= p.hand.length)) return { ok: false, error: 'Invalid discard' };
+    const thrown = idx.map(i => p.hand[i]);
+    idx.forEach(i => { p.hand[i] = this._drawCard(); }); // new cards take the discarded cards' places
+    this.muck.push(...thrown); // own discards can't come straight back
+    p.drew = true;
+    p.lastAction = idx.length ? `Drew ${idx.length}` : 'Stands pat';
+    this._say(idx.length ? `${p.name} draws ${idx.length}` : `${p.name} stands pat`);
+    this._advanceDraw(p.seat);
     return { ok: true };
   }
 
@@ -367,18 +434,18 @@ class Table {
     if (!p || p.left) return;
     p.left = true; p.connected = false;
     this._say(`${p.name} left the table`);
-    if (BETTING.includes(this.phase) && !p.out && !p.folded) {
+    if (IN_HAND.includes(this.phase) && !p.out && !p.folded) {
       if (this.toAct === p.seat) this.act(p.seat, 'fold', 0, true);
       else {
-        p.folded = true; p.lastAction = 'Fold';
+        p.folded = true; p.drew = true; p.lastAction = 'Fold';
         const alive = this.players.filter(o => !o.out && !o.folded);
         if (alive.length === 1) this._finishUncontested(alive[0]);
       }
-    } else if (!BETTING.includes(this.phase)) {
+    } else if (!IN_HAND.includes(this.phase)) {
       // between hands: chips stay out of play
       p.chips = 0; p.out = true;
       const live = this.players.filter(o => o.chips > 0 && !o.left);
-      if (live.length < 2 && this.phase !== 'over') { this.timers.forEach(clearTimeout); this.timers.clear(); this._afterHand(0); return; }
+      if (live.length < 2 && this.phase !== 'over') { this._clearTimers(); this._afterHand(0); return; }
     }
     this._change();
   }
@@ -390,6 +457,8 @@ class Table {
     const toCall = mp ? Math.max(0, this.currentBet - mp.bet) : 0;
     const maxTo = mp ? mp.bet + mp.chips : 0;
     return {
+      game: this.game, gameName: this.rules.name, betting: BETTING.includes(this.phase),
+      myHand: mp && !mp.folded && this.game === 'draw' && mp.hand.length === 5 ? HAND_NAMES[score5(mp.hand)[0]] : null,
       handNo: this.handNo, phase: this.phase, community: this.community, pot: this.pot,
       currentBet: this.currentBet, bb: this.bb, sb: this.sb, dealer: this.dealer, toAct: this.toAct,
       deadline: this.deadline, mySeat: me ? me.seat : -1, toCall,
@@ -398,7 +467,7 @@ class Table {
       players: this.players.map(p => ({
         seat: p.seat, name: p.name, chips: p.chips, bet: p.bet, folded: p.folded, allIn: p.allIn,
         out: p.out, left: p.left, bot: p.bot, connected: p.connected, lastAction: p.lastAction,
-        hasCards: p.hand.length > 0 && !p.folded && !p.out,
+        hasCards: p.hand.length > 0 && !p.folded && !p.out, nCards: p.hand.length, drew: p.drew,
         cards: p.hand.length && ((me && p.seat === me.seat) || (reveal && !p.folded && !p.out)) ? p.hand : null,
       })),
       result: this.result, log: this.log.slice(-14), over: this.over, winner: this.winner,
@@ -406,4 +475,4 @@ class Table {
   }
 }
 
-module.exports = { Table, bestOf, cmp, score5, HAND_NAMES, newDeck };
+module.exports = { Table, bestOf, cmp, score5, HAND_NAMES, newDeck, GAMES };

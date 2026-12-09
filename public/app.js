@@ -19,6 +19,25 @@ socket.on('toast', toast);
 let cfg = { claude: false };
 fetch('/api/config').then(r => r.json()).then(c => (cfg = c)).catch(() => {});
 
+// ---------- game type ----------
+const GAME_INFO = { holdem: { name: "Texas Hold'em", max: 10 }, draw: { name: 'Five Card Draw', max: 6 } };
+let game = GAME_INFO[localStorage.getItem('pokerGame')] ? localStorage.getItem('pokerGame') : 'holdem';
+const maxSeats = () => GAME_INFO[game].max;
+function setGame(g) {
+  game = GAME_INFO[g] ? g : 'holdem';
+  localStorage.setItem('pokerGame', game);
+  document.querySelectorAll('#gamePick button').forEach(b => b.classList.toggle('on', b.dataset.game === game));
+  document.querySelectorAll('.gameName').forEach(e => (e.textContent = GAME_INFO[game].name));
+  document.querySelectorAll('.maxSeats').forEach(e => (e.textContent = maxSeats()));
+  document.querySelectorAll('.maxAi').forEach(e => (e.textContent = maxSeats() - 1));
+  const nb = $('nBots');
+  nb.max = maxSeats() - 1; nb.value = Math.min(+nb.value, maxSeats() - 1);
+  $('nBotsMax').textContent = nb.max; $('nBotsLbl').textContent = nb.value;
+  $('hostHumans').max = maxSeats();
+  if (typeof syncHost === 'function') syncHost('h');
+}
+document.querySelectorAll('#gamePick button').forEach(b => (b.onclick = () => setGame(b.dataset.game)));
+
 // ---------- menu ----------
 $('btnSingle').onclick = () => { $('aiNote').textContent = cfg.claude ? 'Opponents are powered by Claude.' : 'Opponents use the free built-in poker AI.'; show('single'); };
 $('btnHost').onclick = () => show('hostSetup');
@@ -51,17 +70,19 @@ $('btnJoin').onclick = () => {
 };
 $('single').querySelector('#singleBack').onclick = () => show('menu');
 $('hostBack').onclick = () => show('menu');
-// Human + AI sliders: the total can never exceed 10 (moving one slider limits the other); a game needs at least 2 seats.
-const MAX_SEATS = 10;
-function linkSeatSliders(hId, aId, lblH, lblA, note, minHumans, onCommit) {
+// Human + AI sliders: the total can never exceed the game's seat limit (10 Hold'em, 6 Draw);
+// moving one slider limits the other; a game needs at least 2 seats.
+function linkSeatSliders(hId, aId, lblH, lblA, note, minHumans, maxFn, onCommit) {
   const H = $(hId), A = $(aId);
   const sync = changed => {
-    let h = +H.value, a = +A.value;
-    if (h + a > MAX_SEATS) { if (changed === 'a') h = MAX_SEATS - a; else a = MAX_SEATS - h; }
-    h = Math.max(h, minHumans()); a = Math.min(a, MAX_SEATS - h);
-    H.value = h; A.value = a; A.max = Math.min(9, MAX_SEATS - h);
+    const MAX = maxFn();
+    H.max = MAX;
+    let h = Math.min(+H.value, MAX), a = +A.value;
+    if (h + a > MAX) { if (changed === 'a') h = MAX - a; else a = MAX - h; }
+    h = Math.max(h, minHumans()); a = Math.min(a, MAX - h);
+    H.value = h; A.value = a; A.max = Math.min(MAX - 1, MAX - h);
     $(lblH).textContent = h; $(lblA).textContent = a;
-    if (note) $(note).textContent = 'Total seats: ' + (h + a) + ' of ' + MAX_SEATS + (h + a < 2 ? ' - need at least 2 (add an AI player)' : '');
+    if (note) $(note).textContent = 'Total seats: ' + (h + a) + ' of ' + MAX + (h + a < 2 ? ' - need at least 2 (add an AI player)' : '');
     return { h, a };
   };
   H.oninput = () => sync('h');
@@ -69,25 +90,27 @@ function linkSeatSliders(hId, aId, lblH, lblA, note, minHumans, onCommit) {
   if (onCommit) { H.onchange = A.onchange = () => onCommit(sync()); }
   return sync;
 }
-const syncHost = linkSeatSliders('hostHumans', 'hostAi', 'hostHumansLbl', 'hostAiLbl', 'hostTotal', () => 1);
-syncHost('h');
+const syncHost = linkSeatSliders('hostHumans', 'hostAi', 'hostHumansLbl', 'hostAiLbl', 'hostTotal', () => 1, maxSeats);
+setGame(game);
 $('hostGo').addEventListener('click', e => {
   if (+$('hostHumans').value + +$('hostAi').value < 2) { e.stopImmediatePropagation(); toast('Add at least one AI player, or allow 2+ human players.'); }
 }, true);
-let lobbyPlayers = 1;
-linkSeatSliders('lobbyHumans', 'lobbyAi', 'lobbyHumansLbl', 'lobbyAiLbl', null, () => lobbyPlayers,
+let lobbyPlayers = 1, lobbyMax = 10;
+linkSeatSliders('lobbyHumans', 'lobbyAi', 'lobbyHumansLbl', 'lobbyAiLbl', null, () => lobbyPlayers, () => lobbyMax,
   v => socket.emit('setSeats', { humanSlots: v.h, aiCount: v.a }));
+document.querySelectorAll('#lobbyGamePick button').forEach(b => (b.onclick = () =>
+  socket.emit('setGame', { game: b.dataset.game }, r => { if (r && r.error) toast(r.error); else setGame(b.dataset.game); })));
 
 // ---------- single setup ----------
 $('nBots').oninput = () => ($('nBotsLbl').textContent = $('nBots').value);
 $('singleGo').onclick = () => {
-  socket.emit('createSingle', { name: myName(), token, balance: +$('myBal').value, nBots: +$('nBots').value }, r => {
+  socket.emit('createSingle', { name: myName(), token, game, balance: +$('myBal').value, nBots: +$('nBots').value }, r => {
     if (r.error) return toast(r.error); sessionStorage.setItem('pokerCode', r.code);
   });
 };
 
 // ---------- host / lobby ----------
-$('hostGo').onclick = () => socket.emit('createMulti', { name: myName(), token, balance: +$('hostBal').value, humanSlots: +$('hostHumans').value, aiCount: +$('hostAi').value }, r => {
+$('hostGo').onclick = () => socket.emit('createMulti', { name: myName(), token, game, balance: +$('hostBal').value, humanSlots: +$('hostHumans').value, aiCount: +$('hostAi').value }, r => {
   if (r.error) return toast(r.error); sessionStorage.setItem('pokerCode', r.code);
 });
 $('copyCode').onclick = () => { navigator.clipboard && navigator.clipboard.writeText($('lobbyCode').textContent); toast('Code copied'); };
@@ -102,7 +125,15 @@ socket.on('lobby', l => {
   show('lobby');
   $('voicePanel').classList.remove('hidden');
   $('lobbyCode').textContent = l.code;
-  lobbyPlayers = l.players.length;
+  lobbyPlayers = l.players.length; lobbyMax = l.maxPlayers;
+  document.querySelectorAll('#lobbyGamePick button').forEach(b => {
+    b.classList.toggle('on', b.dataset.game === l.game);
+    b.disabled = GAME_INFO[b.dataset.game].max < l.players.length;
+  });
+  $('lobbyGameRow').classList.toggle('hidden', !l.isHost);
+  $('lobbyGameView').classList.toggle('hidden', l.isHost);
+  $('lobbyGameView').textContent = `Game: ${l.gameName}`;
+  $('lobbyHumans').max = l.maxPlayers;
   $('lobbyPlayers').innerHTML = l.players.map(p => `<li>${esc(p.name)}${p.host ? ' 👑' : ''}${p.connected ? '' : ' (disconnected)'}</li>`).join('')
     + Array.from({ length: Math.max(0, l.humanSlots - l.players.length) }, () => '<li class="dim">⏳ Open seat, waiting for a player</li>').join('')
     + Array.from({ length: l.aiCount }, () => '<li>🤖 AI player</li>').join('');
@@ -112,7 +143,7 @@ socket.on('lobby', l => {
   $('lobbyHumans').min = l.players.length;
   if (document.activeElement !== $('lobbyHumans') && document.activeElement !== $('lobbyAi')) {
     $('lobbyHumans').value = l.humanSlots; $('lobbyAi').value = l.aiCount;
-    $('lobbyAi').max = Math.min(9, MAX_SEATS - l.humanSlots);
+    $('lobbyAi').max = Math.min(l.maxPlayers - 1, l.maxPlayers - l.humanSlots);
     $('lobbyHumansLbl').textContent = l.humanSlots; $('lobbyAiLbl').textContent = l.aiCount;
   }
   $('lobbyAiView').textContent = `Human seats: ${l.humanSlots} · AI players: ${l.aiCount}`;
@@ -157,13 +188,14 @@ function render(st) {
   show('game');
   $('voicePanel').classList.toggle('hidden', st.mode !== 'multi');
   $('gCode').textContent = 'Code ' + st.code;
-  $('gInfo').textContent = `Hand #${st.handNo} · Blinds ${st.sb}/${st.bb}`;
+  $('gInfo').textContent = `${st.gameName} · Hand #${st.handNo} · Blinds ${st.sb}/${st.bb}`;
   $('pot').textContent = st.pot ? `Pot: ${st.pot}` : '';
-  $('board').innerHTML = st.community.map(cardHTML).join('');
+  $('board').innerHTML = st.game === 'draw' ? `<div class="phase">${DRAW_PHASE[st.phase] || ''}</div>` : st.community.map(cardHTML).join('');
 
   // seats around the table, you at the bottom
   const tbl = $('table'); tbl.querySelectorAll('.seat, .betpile').forEach(e => e.remove());
   tbl.classList.toggle('many', st.players.length > 6);
+  tbl.classList.toggle('drawgame', st.game === 'draw');
   const n = st.players.length, base = Math.max(0, st.mySeat);
   const winners = new Set(st.phase === 'between' && st.result ? st.result.pots.flatMap(p => p.winners.map(w => w.seat)) : []);
   st.players.forEach(p => {
@@ -175,7 +207,7 @@ function render(st) {
     el.style.top = 50 + 46 * Math.sin(ang) + '%';
     let cards = '';
     if (p.cards) cards = p.cards.map(cardHTML).join('');
-    else if (p.hasCards) cards = cardHTML(null) + cardHTML(null);
+    else if (p.hasCards) cards = cardHTML(null).repeat(p.nCards);
     const status = p.out ? (p.left ? 'Left' : 'Out') : p.lastAction;
     const handName = st.phase === 'between' && st.result && st.result.hands && st.result.hands[p.seat] ? ` · ${st.result.hands[p.seat]}` : '';
     el.innerHTML = `<div class="nm">${esc(p.name)}${p.seat === st.dealer && !p.out ? '<span class="dealer">D</span>' : ''}${p.bot ? ' 🤖' : ''}${!p.connected && !p.bot ? ' ⚠' : ''}</div>
@@ -204,17 +236,21 @@ function render(st) {
   const spectating = !me || me.out;
   $('spectate').classList.toggle('hidden', !(spectating && !st.over));
   if (spectating) $('spectate').innerHTML = `You're out of chips — spectating. <button onclick="document.getElementById('gLeave').click()">Leave game</button>`;
-  const myTurn = !spectating && st.toAct === st.mySeat && ['preflop', 'flop', 'turn', 'river'].includes(st.phase);
+  const myTurn = !spectating && st.toAct === st.mySeat && st.betting;
+  const myDraw = !spectating && st.toAct === st.mySeat && st.phase === 'draw';
   $('actions').classList.toggle('hidden', spectating || st.over);
+  $('betBox').classList.toggle('hidden', st.phase === 'draw');
   setupActions(st, myTurn, me);
+  setupDraw(st, myDraw, me);
 
   $('log').innerHTML = st.log.slice().reverse().map(l => `<div>${esc(l)}</div>`).join('');
 
   clearInterval(timerInt);
-  if (myTurn && st.deadline) {
-    const tick = () => { $('timer').textContent = `Auto-fold in ${Math.max(0, Math.ceil((st.deadline - Date.now()) / 1000))}s`; };
+  if ((myTurn || myDraw) && st.deadline) {
+    const what = myDraw ? 'Auto stand-pat' : 'Auto-fold';
+    const tick = () => { $('timer').textContent = `${what} in ${Math.max(0, Math.ceil((st.deadline - Date.now()) / 1000))}s`; };
     tick(); timerInt = setInterval(tick, 500);
-  } else $('timer').textContent = myTurn ? 'Your turn' : '';
+  } else $('timer').textContent = myDraw ? 'Your draw: click the cards you want to throw away' : myTurn ? 'Your turn' : '';
 
   if (st.over) {
     const w = st.players[st.winner];
@@ -222,6 +258,30 @@ function render(st) {
     $('overModal').classList.remove('hidden');
   }
 }
+
+// ---- Five Card Draw: pick discards ----
+const DRAW_PHASE = { predraw: 'Before the draw', draw: 'The draw', postdraw: 'After the draw' };
+let discards = new Set(), drawKey = '';
+function setupDraw(st, myDraw, me) {
+  const show = st.game === 'draw' && me && me.cards && !me.folded && !me.out && st.phase !== 'between';
+  $('drawBox').classList.toggle('hidden', !show);
+  if (!show) return;
+  const key = st.handNo + ':' + st.phase;
+  if (key !== drawKey) { drawKey = key; discards = new Set(); }
+  $('myHandName').textContent = st.myHand ? `Your hand: ${st.myHand}` : '';
+  $('myCards').innerHTML = me.cards.map((c, i) =>
+    `<div class="pick${myDraw ? ' live' : ''}${discards.has(i) ? ' sel' : ''}" data-i="${i}">${cardHTML(c)}</div>`).join('');
+  $('myCards').querySelectorAll('.pick.live').forEach(el => (el.onclick = () => {
+    const i = +el.dataset.i;
+    discards.has(i) ? discards.delete(i) : discards.add(i);
+    setupDraw(lastState, true, lastState.players[lastState.mySeat]);
+  }));
+  $('drawRow').classList.toggle('hidden', !myDraw);
+  $('aDraw').disabled = !discards.size;
+  $('aDraw').textContent = discards.size ? `Discard & draw ${discards.size}` : 'Select cards to draw';
+}
+$('aStandPat').onclick = () => socket.emit('action', { action: 'draw', discard: [] });
+$('aDraw').onclick = () => socket.emit('action', { action: 'draw', discard: [...discards] });
 
 let raiseTouched = false, lastTurnKey = '';
 function setupActions(st, myTurn, me) {
@@ -266,6 +326,7 @@ function soundFx(prev, st) {
   if (!prev || prev.code !== st.code) return;
   if (st.handNo !== prev.handNo) { Sound.play('deal'); return; }
   if (st.community.length > prev.community.length) Sound.play('deal', 0.7);
+  st.players.forEach((p, i) => { const o = prev.players[i]; if (o && p.drew && !o.drew && p.lastAction !== 'Fold') Sound.play('deal', 0.7); });
   // fold sound when anyone folds
   st.players.forEach((p, i) => { const o = prev.players[i]; if (o && p.lastAction === 'Fold' && o.lastAction !== 'Fold') Sound.play('fold'); });
   // chip sound whenever chips go into the pot (call / bet / raise / all-in)

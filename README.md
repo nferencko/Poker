@@ -1,13 +1,16 @@
-# Texas Hold'em
+# Poker: Texas Hold'em & Five Card Draw
 
 **Play it live: https://poker-yqb9.onrender.com/**
 
 _Hosted on a free Render plan: if the page has been idle, the first load can take 30–60 seconds while it wakes up._
 
-No-limit Texas Hold'em with Vegas cash-game rules (dealer button, small/big blind, burn cards, min-raise = last raise, short all-in doesn't reopen betting, side pots).
+Two no-limit games with Vegas cash-game rules (dealer button, small/big blind, burn cards, min-raise = last raise, short all-in doesn't reopen betting, side pots). Pick the game on the main menu.
 
-- **Single player**: 1–9 AI opponents (10 seats max); one starting balance applies to everyone.
-- **Multiplayer**: host gets a 5-letter code; others join with it (up to the host's human-seat limit). On the setup page the host sets the starting balance, the number of human seats and the number of AI players (10 seats total, never more). Busted players spectate or leave. 45s turn timer auto-folds/checks.
+- **Texas Hold'em**: 2 hole cards + 5 community cards; up to 10 seats.
+- **Five Card Draw**: 5 private cards, a betting round, one draw (discard and replace 0–5 cards; click cards to mark them), a second betting round, showdown. Up to 6 seats.
+
+- **Single player**: AI opponents (up to 9 in Hold'em, 5 in Draw); one starting balance applies to everyone.
+- **Multiplayer**: host gets a 5-letter code; others join with it (up to the host's human-seat limit). On the setup page the host sets the starting balance, the number of human seats and the number of AI players (never more than the game's seat limit); the host can also switch the game in the lobby. Busted players spectate or leave. 45s turn timer auto-folds/checks (or stands pat in the draw).
 
 ## Run
     npm install
@@ -19,7 +22,7 @@ To use Claude for opponent decisions instead, set `ANTHROPIC_API_KEY` (optionall
 If a Claude call fails or times out, the bot falls back to the built-in AI. Note the Claude API is pay-per-use.
 
 ## Test
-    npm test   # 200 simulated games, checks chip conservation
+    npm test   # 400 simulated games (both variants): chip conservation, hand sizes, no duplicate cards
 
 ## Deploy
 Needs a host that supports WebSockets / long-running Node (e.g. Render or Railway free tiers). Static-only hosts won't work for multiplayer.
