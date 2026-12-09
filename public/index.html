@@ -69,11 +69,11 @@
       <li><b>Blinds.</b> Same as Hold'em: the two players left of the button post the small and big blind.</li>
       <li><b>The deal.</b> Everyone gets five cards face down.</li>
       <li><b>First betting round.</b> Starting left of the big blind, each player folds, calls or raises.</li>
-      <li><b>The draw.</b> Going around from the left of the button, each player still in picks <b>up to 3 cards</b> to throw away and is dealt that many new ones. Keeping all five is called <b>standing pat</b>. Click your cards to mark the ones to discard. Everyone sees how many cards you drew, which says a lot about your hand.</li>
+      <li><b>The draw.</b> Going around from the left of the button, each player still in picks <b>up to 3 cards</b> to throw away (<b>4</b> if the one card they keep is an <b>Ace</b>) and is dealt that many new ones. Keeping all five is called <b>standing pat</b>. Click your cards to mark the ones to discard. Everyone sees how many cards you drew, which says a lot about your hand.</li>
       <li><b>Second betting round.</b> Starting left of the button.</li>
       <li><b>Showdown.</b> The best five-card hand wins the pot. Ties split it.</li>
     </ol>
-    <p class="hint">Typical draws: keep a pair and draw 3 (with nothing, keep your two best cards and draw 3), keep two pair and draw 1, keep four cards to a flush or straight and draw 1. Five Card Draw seats up to 6 players.</p>
+    <p class="hint">Typical draws: keep a pair and draw 3 (with nothing, keep your two best cards and draw 3, or keep a lone Ace and draw 4), keep two pair and draw 1, keep four cards to a flush or straight and draw 1. Five Card Draw seats up to 6 players.</p>
 
     <h3>Your options</h3>
     <ul>
@@ -178,6 +178,7 @@
         <button id="aStandPat" class="call">Stand pat</button>
         <button id="aDraw" class="raise-btn">Draw</button>
       </div>
+      <div id="drawHint" class="hint"></div>
     </div>
     <div id="betBox">
     <div class="row">

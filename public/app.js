@@ -260,6 +260,8 @@ function render(st) {
 }
 
 // ---- Five Card Draw: pick discards ----
+// marking card i as one more discard is allowed past the limit only if the one card left is an Ace
+const canDrawExtra = (cards, i) => cards.filter((c, j) => j !== i && !discards.has(j)).every(c => c.r === 14);
 const DRAW_PHASE = { predraw: 'Before the draw', draw: 'The draw', postdraw: 'After the draw' };
 let discards = new Set(), drawKey = '';
 function setupDraw(st, myDraw, me) {
@@ -275,12 +277,14 @@ function setupDraw(st, myDraw, me) {
     const i = +el.dataset.i;
     if (discards.has(i)) discards.delete(i);
     else if (discards.size < lastState.maxDraw) discards.add(i);
-    else return toast(`You can draw at most ${lastState.maxDraw} cards`);
+    else if (discards.size === lastState.maxDraw && lastState.aceDraw && canDrawExtra(me.cards, i)) discards.add(i);
+    else return toast(`You can draw at most ${lastState.maxDraw} cards (${lastState.maxDraw + 1} if the card you keep is an Ace)`);
     setupDraw(lastState, true, lastState.players[lastState.mySeat]);
   }));
   $('drawRow').classList.toggle('hidden', !myDraw);
   $('aDraw').disabled = !discards.size;
   $('aDraw').textContent = discards.size ? `Discard & draw ${discards.size}` : `Select up to ${st.maxDraw} cards`;
+  $('drawHint').textContent = myDraw && st.aceDraw ? `Up to ${st.maxDraw} cards, or ${st.maxDraw + 1} if the card you keep is an Ace` : '';
 }
 $('aStandPat').onclick = () => socket.emit('action', { action: 'draw', discard: [] });
 $('aDraw').onclick = () => socket.emit('action', { action: 'draw', discard: [...discards] });

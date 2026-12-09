@@ -64,9 +64,9 @@ function bestOf(cards) {
 
 const GAMES = {
   holdem: { name: "Texas Hold'em", rounds: ['preflop', 'flop', 'turn', 'river'], hole: 2, maxPlayers: 10 },
-  // Five Card Draw: bet, draw (discard & replace up to maxDraw cards), bet, showdown.
+  // Five Card Draw: bet, draw (discard & replace up to 3 cards, or 4 when the card kept is an Ace), bet, showdown.
   // 6 seats max so the deck (plus reshuffled discards) always covers every draw.
-  draw: { name: 'Five Card Draw', rounds: ['predraw', 'postdraw'], hole: 5, maxPlayers: 6, maxDraw: 3 },
+  draw: { name: 'Five Card Draw', rounds: ['predraw', 'postdraw'], hole: 5, maxPlayers: 6, maxDraw: 3, aceDraw: true },
 };
 const BETTING = ['preflop', 'flop', 'turn', 'river', 'predraw', 'postdraw'];
 const IN_HAND = BETTING.concat('draw');
@@ -354,7 +354,8 @@ class Table {
     if (!Array.isArray(discard)) discard = [];
     const idx = [...new Set(discard.map(Number))];
     const max = this.rules.maxDraw;
-    if (idx.length > max) return { ok: false, error: `You can draw at most ${max} cards` };
+    const aceKept = idx.length === max + 1 && this.rules.aceDraw && p.hand.some((c, i) => !idx.includes(i) && c.r === 14);
+    if (idx.length > max && !aceKept) return { ok: false, error: `You can draw at most ${max} cards (${max + 1} if the card you keep is an Ace)` };
     if (idx.some(i => !Number.isInteger(i) || i < 0 || i >= p.hand.length)) return { ok: false, error: 'Invalid discard' };
     const thrown = idx.map(i => p.hand[i]);
     idx.forEach(i => { p.hand[i] = this._drawCard(); }); // new cards take the discarded cards' places
@@ -460,7 +461,7 @@ class Table {
     const maxTo = mp ? mp.bet + mp.chips : 0;
     return {
       game: this.game, gameName: this.rules.name, betting: BETTING.includes(this.phase),
-      maxDraw: this.rules.maxDraw || 0,
+      maxDraw: this.rules.maxDraw || 0, aceDraw: !!this.rules.aceDraw,
       myHand: mp && !mp.folded && this.game === 'draw' && mp.hand.length === 5 ? HAND_NAMES[score5(mp.hand)[0]] : null,
       handNo: this.handNo, phase: this.phase, community: this.community, pot: this.pot,
       currentBet: this.currentBet, bb: this.bb, sb: this.sb, dealer: this.dealer, toAct: this.toAct,

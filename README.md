@@ -7,7 +7,7 @@ _Hosted on a free Render plan: if the page has been idle, the first load can tak
 Two no-limit games with Vegas cash-game rules (dealer button, small/big blind, burn cards, min-raise = last raise, short all-in doesn't reopen betting, side pots). Pick the game on the main menu.
 
 - **Texas Hold'em**: 2 hole cards + 5 community cards; up to 10 seats.
-- **Five Card Draw**: 5 private cards, a betting round, one draw (discard and replace up to 3 cards; click cards to mark them), a second betting round, showdown. Up to 6 seats.
+- **Five Card Draw**: 5 private cards, a betting round, one draw (discard and replace up to 3 cards, or 4 when keeping an Ace; click cards to mark them), a second betting round, showdown. Up to 6 seats.
 
 - **Single player**: AI opponents (up to 9 in Hold'em, 5 in Draw); one starting balance applies to everyone.
 - **Multiplayer**: host gets a 5-letter code; others join with it (up to the host's human-seat limit). On the setup page the host sets the starting balance, the number of human seats and the number of AI players (never more than the game's seat limit); the host can also switch the game in the lobby. Busted players spectate or leave. 45s turn timer auto-folds/checks (or stands pat in the draw).
